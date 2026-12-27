@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Somebody left a dent in this</title>
+<!-- Photographs: Lincolnshire County Council, Adam Daubney, Portable Antiquities Scheme record LIN-32774B, CC BY 2.0.
+     Cut out, turned, scaled and fitted together for this page. Nothing in them is redrawn. -->
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#3fae5a;color:#0c1a10;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:pointer;outline:none}
+#say{position:absolute;left:0;right:0;top:0;padding:18px 58px 0 20px;font-weight:700;font-size:clamp(25px,7.2vw,40px);line-height:1.06;letter-spacing:-.025em;pointer-events:none;text-wrap:balance;transition:background .25s}
+#say.lit{background:rgba(63,174,90,.98);padding-bottom:14px}
+#say small{display:block;font-size:.56em;font-weight:500;letter-spacing:-.005em;line-height:1.25;margin-top:.4em}
+button{font:700 16px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#fff;background:#0c1a10;border:0;min-height:44px;padding:0 18px;cursor:pointer}
+button:focus-visible,canvas:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+#turn{position:absolute;left:20px;bottom:58px}
+#by{position:absolute;left:20px;right:20px;bottom:24px;font-size:11px;line-height:1.2;pointer-events:none}
+#wash{position:absolute;right:20px;bottom:58px;background:none;color:#0c1a10;padding:0 4px;text-decoration:underline;text-underline-offset:3px}
+#snd{position:absolute;right:6px;top:8px;width:48px;padding:0;background:none;display:grid;place-items:center}
+#bar{opacity:.985;position:absolute;left:0;right:0;bottom:0;height:18px;background:#fff;overflow:hidden;pointer-events:none}
+#bar i{position:absolute;inset:0;--c:60px;background:linear-gradient(90deg,#000 50%,transparent 50%) 0 0/calc(2*var(--c)) 100%,repeating-linear-gradient(90deg,transparent 0 calc(var(--c)/10 - 1.2px),#000 calc(var(--c)/10 - 1.2px) calc(var(--c)/10))}
+#bar b{position:absolute;left:6px;top:0;font:700 12px/18px "Helvetica Neue",Helvetica,Arial,sans-serif;color:#fff}
+.tag{position:absolute;left:0;top:0;font-weight:700;font-size:14px;line-height:1;padding:5px 7px;background:#0c1a10;color:#fff;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .2s}
+.tag.on{opacity:1}#you{background:#ff4a1c;color:#0c1a10}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" role="application" aria-label="A lump of clay with a dent in it. Arrow keys move your finger, Enter pushes, T turns it over."></canvas>
+<p id="say" role="status" aria-live="polite">Somebody left a dent in this. Put your finger in it.</p>
+<span class="tag" id="them">their finger</span><span class="tag" id="goal"></span><span class="tag" id="you">you</span>
+<button id="snd" aria-label="Sound is on" aria-pressed="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0c1a10" stroke-width="2.4"><path d="M4 9v6h4l5 4V5L8 9z" fill="#0c1a10"/><path id="wv" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.500 8.500 0 0 1 0 12"/></svg></button>
+<button id="turn">Turn it over</button>
+<button id="wash" hidden>Wash off my marks</button>
+<div id="by">No. LIN-32774B. Photos: Lincolnshire County Council, Adam Daubney, CC BY 2.0</div>
+<div id="bar"><i id="cm"></i><b>1 cm</b></div>
+<script>
+const SHAPE=/*SHAPE*/, IMG=/*IMG*/;
+const $=i=>document.getElementById(i), cv=$('c'), say=$('say');
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const gl=cv.getContext('webgl',{antialias:true,alpha:true,preserveDrawingBuffer:false});
+const DENT={x:14.4,y:-1.5,r:7}, HF=5, HB=8, CAM=230;          // millimetres; the museum measured 58 x 37 x 13
+// Parts of the panther, read off the photograph. x, y from the middle of the clay, y down.
+const P=(n,x,y,rx,ry)=>({n,x:(x*2.8-SHAPE.crop.cx)/SHAPE.crop.px,y:(y*2.8-SHAPE.crop.cy)/SHAPE.crop.px,rx:rx*2.8/SHAPE.crop.px,ry:ry*2.8/SHAPE.crop.px});
+const PARTS=[P('nose',100,262,68,74),P('head',215,240,85,95),P('shoulder',360,300,75,80),P('back',430,180,140,40),P('ribs',495,275,105,75),P('belly',550,375,100,45),
+ P('front leg',325,480,50,105),P('other front leg',470,510,55,85),P('back leg',665,470,60,85),P('other back leg',835,480,50,85),P('tail',640,160,105,58),P('bum',770,285,115,115)];
+const partAt=(x,y)=>{let b=null,d=1.18;for(const p of PARTS){const q=Math.hypot((x-p.x)/p.rx,(y-p.y)/p.ry);if(q<d){d=q;b=p}}return b};
+const rimAt=(x,y)=>{const n=SHAPE.rim.length,a=((Math.atan2(y,x)/(2*Math.PI)+1)%1)*n,i=Math.floor(a);return SHAPE.rim[i%n]*(1-a+i)+SHAPE.rim[(i+1)%n]*(a-i)};
+const onClay=(x,y,g=0)=>Math.hypot(x,y)<rimAt(x,y)+g;
+
+/* ---------- the clay: two photographs on a lens the thickness the museum measured ---------- */
+const VS=`attribute vec3 p;attribute vec3 n;attribute float side;uniform mat3 R;uniform vec4 V;uniform vec2 F;uniform vec4 K;uniform float D;
+varying vec2 m;varying float s;varying float lit;
+void main(){vec2 d=p.xy-K.xy;float g=exp(-dot(d,d)/(2.*K.w*K.w));vec3 q=p;q.z+=K.z*g;
+ vec3 nn=normalize(n+vec3(side*K.z*g*d/(K.w*K.w),0.));vec3 v=R*q;vec3 a=R*nn;vec3 L=normalize(vec3(-.45,.6,.75));
+ vec3 r0=n;if(side<0.){r0.yz=-r0.yz;}
+ lit=clamp((.32+max(dot(a,L),0.))/(.32+max(dot(r0,L),0.)),.35,1.3);
+ float w=D/(D-v.z);vec2 o=(v.xy*w-F)*V.xy+V.zw;gl_Position=vec4(o,-v.z*.004,1.);m=vec2(p.x,-p.y);s=side;}`;
+const FS=`precision highp float;varying vec2 m;varying float s;varying float lit;uniform sampler2D A,B,C,M;uniform vec4 U;uniform vec3 Q;uniform vec3 E;uniform float Z;
+void main(){vec2 t=m*U.zw+U.xy;vec3 c;if(s>0.)c=texture2D(A,t).rgb;else{c=texture2D(B,t).rgb;vec2 k=(m-Q.xy)/(2.*Q.z)+.5;float r=distance(m,E.xy);
+ float w=Z*(1.-smoothstep(8.,12.,r));vec3 h=texture2D(C,clamp(k,0.,1.)).rgb;c=mix(c*mix(vec3(1.),vec3(.8,.71,.58),Z),h*1.12,w);}
+ vec4 i=texture2D(M,t);c=mix(c*lit,i.rgb/max(i.a,.001),i.a*(s>0.?1.:.85*(1.-Z)));gl_FragColor=vec4(c,1.);}`;
+const VS2=`attribute vec2 p;uniform vec4 T;varying vec2 u;void main(){u=p;gl_Position=vec4(p*T.xy+T.zw,.99,1.);}`;
+const FS2=`precision mediump float;varying vec2 u;uniform float O;uniform vec3 G;void main(){float d=length(u);gl_FragColor=vec4(G*(1.-O*smoothstep(1.,.45,d)),1.);}`;
+function prog(v,f){const q=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(q,h)}
+ gl.linkProgram(q);const u={};for(let i=0,n=gl.getProgramParameter(q,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(q,i).name;u[a]=gl.getUniformLocation(q,a)}return{q,u}}
+let clay,shad,vb,ib,sb,count=0,tex={};
+const RN=SHAPE.rim.length, RINGS=30, prof=t=>Math.pow(1-Math.pow(t,2.4),.75);
+function build(){
+ const v=[],ix=[];
+ for(const side of[1,-1]){const h=side>0?HF:HB,base=v.length/7;
+  for(let j=0;j<=RINGS;j++)for(let i=0;i<RN;i++){const t=1-Math.pow(1-j/RINGS,1.6),a=i/RN*2*Math.PI,r=SHAPE.rim[i]*t,e=.004,s=(prof(Math.min(1,t+e))-prof(Math.max(0,t-e)))/(2*e)*h/SHAPE.rim[i];
+   let nx=-s*Math.cos(a),ny=s*Math.sin(a),nz=1;const l=Math.hypot(nx,ny,nz);v.push(r*Math.cos(a),-r*Math.sin(a),side*h*prof(t),nx/l,ny/l,side*nz/l,side)}
+  for(let j=0;j<RINGS;j++)for(let i=0;i<RN;i++){const k=(i+1)%RN,a=base+j*RN+i,b=base+j*RN+k,c=a+RN,d=b+RN;ix.push(a,c,b,b,c,d)}}
+ count=ix.length;clay=prog(VS,FS);shad=prog(VS2,FS2);
+ vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.STATIC_DRAW);
+ ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix),gl.STATIC_DRAW);
+ sb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,sb);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW)}
+function texture(unit,src){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,src);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);return t}
+
+/* ---------- marks: where you pushed, seen from both sides ---------- */
+const mk=document.createElement('canvas');mk.width=1024;mk.height=512;const mx=mk.getContext('2d');let marks=[],goal=0,tries=0;const GOALS=['nose','tail'];
+function drawMarks(){const X=x=>(SHAPE.uv.cx+x*SHAPE.uv.sx)*1024,Y=y=>(SHAPE.uv.cy+y*SHAPE.uv.sy)*512,sx=SHAPE.uv.sx*1024,sy=SHAPE.uv.sy*512;
+ mx.clearRect(0,0,1024,512);
+ marks.forEach((k,i)=>{const last=i==marks.length-1;mx.beginPath();mx.ellipse(X(k.x),Y(k.y),sx*(last?2:.8),sy*(last?2:.8),0,0,7);if(last){mx.lineWidth=17;mx.strokeStyle='#fff';mx.stroke();mx.lineWidth=9;mx.strokeStyle='#ff4a1c';mx.stroke()}else{mx.fillStyle='rgba(255,74,28,.7)';mx.fill()}});
+ gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,tex.M);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mk);gl.generateMipmap(gl.TEXTURE_2D);
+ wash()}
+function wash(){const w=$('wash'),over=goal>=GOALS.length;w.hidden=!over&&marks.length<4;w.textContent=over?'Wash it, go again':'Wash off my marks'}
+
+/* ---------- sound, made here ---------- */
+let ac,loud=true,noise;
+function wake(){if(ac){if(ac.state!='running')ac.resume();return}const A=window.AudioContext||window.webkitAudioContext;if(!A)return;try{ac=new A();noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){ac=null}}
+function env(g,t,a,p,d){g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(p,t+a);g.gain.exponentialRampToValueAtTime(.0001,t+a+d)}
+function tone(f0,f1,d,p,at=0){if(!ac||!loud)return;const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+d);env(g,t,.003,p,d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d+.05)}
+function hiss(f0,f1,q,d,p,at=0){if(!ac||!loud)return;const t=ac.currentTime+at,s=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noise;b.type='bandpass';b.Q.value=q;b.frequency.setValueAtTime(f0,t);b.frequency.exponentialRampToValueAtTime(f1,t+d);env(g,t,d*.2,p,d);s.connect(b).connect(g).connect(ac.destination);s.start(t,Math.random()*.4);s.stop(t+d*1.3+.05)}
+const thud=()=>{tone(150,62,.13,.5);hiss(700,240,.8,.09,.35)},scrape=()=>hiss(1500,520,.7,.32,.16),land=()=>{tone(420,300,.05,.22);hiss(2400,1200,1.500,.04,.25);tone(500,360,.04,.1,.09)},ting=()=>{tone(1180,1172,.5,.16);tone(1770,1762,.35,.09,.07);tone(2360,2350,.6,.08,.14)};
+
+/* ---------- the hand ---------- */
+let W=0,H=0,dpr=1,S=6,cx=0,cy=0,n=1,phi=Math.PI,vphi=0,psi=0,vpsi=0,zoom=0,vz=0,wantZoom=false;
+let poke={x:0,y:0,a:0,to:0,v:0},down=null,busy=false,met=false,ready=0,t0=performance.now(),lastTouch=t0,aim=null,clock=[];
+const still=()=>Math.abs(phi-n*Math.PI)<.3;
+const landsBack=()=>((n%2)+2)%2==1;      // which side it will come to rest on, for the words
+const facingBack=()=>((Math.round(phi/Math.PI)%2)+2)%2==1;
+const later=(f,ms)=>clock.push(setTimeout(f,ms)),hush=()=>{clock.forEach(clearTimeout);clock=[]};
+function tell(a,b){say.textContent=a;if(b){const s=document.createElement('small');s.textContent=b;say.append(s)}}
+function turn(k=1){n+=k;vphi+=k*3;scrape();untag()}
+function untag(){for(const i of['them','goal','you'])$(i).classList.remove('on')}
+function fit(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,3);cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+ S=Math.max(3.2,Math.min(W*.92/58,(H-214)/40,11.5));cx=W/2;const top=Math.min(130,H*.24),bot=112;cy=top+(H-top-bot)/2}
+const LOOK={x:16.4,y:-2.4};
+const Zf=()=>1+zoom*(Math.min(W,H*.8)/(18.5*S)-1);
+function toClay(px,py){const back=facingBack(),z=back?HB:HF,w=CAM/(CAM-z*.9);let x=(px-cx)/S/w,y=(py-cy)/S/w;return{x,y:back?-y:y,back}}
+function fromClay(x,y){const back=facingBack(),w=CAM/(CAM-(back?HB:HF)*.9);return{x:cx+x*w*S,y:cy+(back?-y:y)*w*S}}
+const inDent=q=>Math.hypot(q.x-DENT.x,q.y-DENT.y)<DENT.r+1.5;
+const an=p=>p.n.startsWith('other')?'the '+p.n:'its '+p.n;
+
+cv.addEventListener('pointerdown',e=>{if(down)return;wake();lastTouch=performance.now();aim=null;try{cv.setPointerCapture(e.pointerId)}catch(_){}
+ press(e.clientX,e.clientY,e.pointerId)});
+function press(x,y,id){const q=toClay(x,y);down={id,x,y,lx:x,ly:y,t:performance.now(),q,on:onClay(q.x,q.y,1.5),air:!still(),zoomed:wantZoom,moved:false,vy:0,vx:0,lt:performance.now()};
+ if(busy||zoom>.05||!down.on||down.air)return;
+ if(q.back){poke.x=q.x;poke.y=q.y;poke.to=1.9;thud();if(navigator.vibrate)try{navigator.vibrate(12)}catch(_){}
+  if(inDent(q)){const d=down;d.dent=true;later(()=>{if(down===d&&!d.moved||d.upEarly)look()},met?420:140)}}}
+cv.addEventListener('pointermove',e=>{if(!down||down.id!==e.pointerId||busy||wantZoom)return;const now=performance.now(),dx=e.clientX-down.lx,dy=e.clientY-down.ly;
+ if(!down.moved&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>11){down.moved=true;poke.to=0;hush();untag();down.lx=e.clientX;down.ly=e.clientY;return}
+ if(down.moved){phi+=dy/(17*S);psi=Math.max(-.7,Math.min(.7,psi+dx/(30*S)));vphi=0;vpsi=0;const dt=Math.max(8,now-down.lt);down.vy=down.vy*.5+.5*(dy/(17*S))/dt;down.vx=down.vx*.5+.5*(dx/(17*S))/dt;down.lx=e.clientX;down.ly=e.clientY;down.lt=now}});
+const up=e=>{if(!down||down.id!==e.pointerId)return;release(e.type=='pointercancel')};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function release(cancel){const d=down;down=null;lastTouch=performance.now();
+ if(wantZoom){if(d.zoomed&&!cancel)leave();return}
+ if(busy||zoom>.3)return;
+ if(d.moved){const v=performance.now()-d.lt>90?0:d.vy;const was=n;n=Math.round(phi/Math.PI+v*120);vphi=v*1000;if(n==was&&(Math.abs(psi)>.4||Math.abs(d.vx)>.0022)){n+=1;vphi=3}if(n!=was){scrape();settle()}return}
+ poke.to=0;if(cancel||d.air)return;
+ if(!d.on){tell("That's the field.",'It turned up in one, near Lincoln.');return}
+ if(!d.q.back){const p=partAt(d.q.x,d.q.y);hush();if(p&&p.n==GOALS[goal]&&met){tell('From the other side!');ting()}else tell('');turn();settle();return}
+ if(d.dent&&!met){d.upEarly=true;if(!wantZoom)look();return}
+ commit(d.q)}
+/* the dent: the lamp goes down, the lines come up */
+function look(){hush();wantZoom=true;busy=true;untag();ready=performance.now()+(met?300:900);poke.to=0;
+ tell('Those fine lines are a fingerprint.','Roman clay, from somewhere between 43 and 410 AD.')}
+function leave(){if(performance.now()<ready)return;hush();wantZoom=false;const first=!met;met=true;tell('');
+ later(()=>{turn();later(()=>{land();busy=false;tell('A panther, nose on the left.')},640);
+  later(()=>{$('them').classList.add('on');tell('That finger was behind its bum.','A panther, with its nose on the left.');poke.x=DENT.x;poke.y=DENT.y;poke.v=26},1700);
+  if(first)later(()=>{tell('That finger was behind its bum.','Now you. Turn it over and push where its nose is.')},5200)},260)}
+function commit(q){hush();busy=true;marks.push({x:q.x,y:q.y});drawMarks();const p=partAt(q.x,q.y),want=GOALS[goal];turn();tell('');
+ later(()=>{land();busy=false;poke.x=q.x;poke.y=q.y;poke.v=30;
+  const y=$('you');y.classList.add('on');y._p={x:q.x,y:q.y};
+  if(!met){tell('A panther. You got '+(p?an(p):'plain clay')+'.','Turn it over and try the dent.');return}
+  tries++;
+  if(want&&p&&p.n==want){ting();vpsi+=9;goal++;wash();if(goal<GOALS.length)tell(tries==1?'Nose! First go.':'Nose!','Now its '+GOALS[goal]+', from the other side.');else tell('Nose and tail in '+tries+' pushes.','Nobody is sure what the clay was for. It went back to the person who found it.');return}
+  if(want){const g=PARTS.find(r=>r.n==want),t=$('goal');t.textContent=want;t._p=g;t.classList.add('on')}
+  const them=Math.hypot(q.x-DENT.x,q.y-DENT.y)<5;
+  tell(them?'Its bum. Same as them.':p?'That was '+an(p)+'.':'Plain clay.',want?'Turn it over and try again.':'')},620)}
+function ask(){if(!landsBack()){return}if(!met)tell('Put your finger in the dent.');else if(GOALS[goal])tell('Where is its '+GOALS[goal]+'?','Push where you think it is.');else tell('Push anywhere.','Or wash it and go again.')}
+function settle(){hush();later(()=>{land();if(landsBack())ask();else if(!met)tell('A panther.','Turn it over and try the dent.');else tell('A panther.',GOALS[goal]?'Now find its '+GOALS[goal]+' from the other side.':'Nobody is sure what the clay was for.')},620)}
+$('turn').onclick=()=>{wake();if(wantZoom){leave();return}if(busy)return;lastTouch=performance.now();tell('');turn();settle()};
+$('wash').onclick=()=>{if(busy)return;marks=[];if(goal>=GOALS.length){goal=0;tries=0}drawMarks();untag();scrape();if(landsBack())ask();else tell('Clean.','Turn it over and find its '+GOALS[goal]+'.')};
+$('snd').onclick=()=>{loud=!loud;wake();$('snd').setAttribute('aria-pressed',loud);$('snd').setAttribute('aria-label',loud?'Sound is on':'Sound is off');$('wv').setAttribute('d',loud?'M16.5 8.5a5 5 0 0 1 0 7M19 6a8.500 8.500 0 0 1 0 12':'M16.500 9l6 6M22.500 9l-6 6');if(loud)thud()};
+addEventListener('keydown',e=>{if(e.target.tagName=='BUTTON'&&(e.key=='Enter'||e.key==' '))return;const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+ if(d){e.preventDefault();lastTouch=performance.now();aim=aim||{x:cx,y:cy};aim.x=Math.max(cx-29*S,Math.min(cx+29*S,aim.x+d[0]*S*1.500));aim.y=Math.max(cy-19*S,Math.min(cy+19*S,aim.y+d[1]*S*1.5))}
+ else if((e.key=='Enter'||e.key==' ')&&!e.repeat){e.preventDefault();wake();if(busy||down)return;if(!aim)aim={x:cx,y:cy};press(aim.x,aim.y,'k');setTimeout(()=>{if(down&&down.id=='k')release()},130)}
+ else if(e.key=='t'||e.key=='T')$('turn').click()});
+
+/* ---------- frame ---------- */
+let last=performance.now();
+function frame(now){const dt=Math.min(.034,(now-last)/1000);last=now;
+ const N=2,h=dt/N;for(let i=0;i<N;i++){
+  if(!(down&&down.moved)){const k=calm?400:95,c=calm?40:13;vphi+=(k*(n*Math.PI-phi)-c*vphi)*h;phi+=vphi*h;vpsi+=(-120*psi-9*vpsi)*h;psi+=vpsi*h}
+  vz+=(70*((wantZoom?1:0)-zoom)-17*vz)*h;zoom+=vz*h;poke.v+=(420*(poke.to-poke.a)-(poke.to?30:11)*poke.v)*h;poke.a+=poke.v*h}
+ const idle=calm?0:Math.sin((now-t0)/1100),rest=Math.max(0,1-Math.abs(phi-n*Math.PI)*2)*(1-zoom)*(down?0:1);
+ const f=phi+idle*.07*rest,g=psi+(calm?0:Math.cos((now-t0)/1500)*.06*rest),c=Math.cos(f),s=Math.sin(f),C=Math.cos(g),D=Math.sin(g);
+ const R=[C,0,-D, s*D,c,s*C, c*D,-s,c*C];                  // about x by f, then about y by g (columns)
+ const lift=1+Math.abs(s)*.1*(1-zoom),z=Zf(),sc=S*z*lift,back=facingBack();
+ const Fx=LOOK.x*zoom,Fy=(back?LOOK.y:-LOOK.y)*zoom;
+ const X=2/W,Y=2/H,ox=cx+(W/2-cx)*zoom,oy=cy+(H*.54-cy)*zoom;
+ gl.viewport(0,0,cv.width,cv.height);gl.clearColor(.247,.682,.353,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);
+ gl.useProgram(shad.q);gl.bindBuffer(gl.ARRAY_BUFFER,sb);gl.disableVertexAttribArray(1);gl.disableVertexAttribArray(2);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.depthMask(false);
+ const up=Math.abs(s)*7;gl.uniform4f(shad.u.T,33*sc*X,(21*Math.abs(c)+7)*sc*Y,(ox-Fx*sc+2.5*sc)*X-1,1-(oy+Fy*sc+(4+up)*sc)*Y);gl.uniform1f(shad.u.O,.42-.16*Math.abs(s));gl.uniform3f(shad.u.G,.247,.682,.353);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);gl.depthMask(true);
+ const u=clay.u;gl.useProgram(clay.q);gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
+ for(const[a,k,o]of[['p',3,0],['n',3,12],['side',1,24]]){const l=clay.a[a];gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,k,gl.FLOAT,false,28,o)}
+ gl.uniformMatrix3fv(u.R,false,R);gl.uniform4f(u.V,sc*X,sc*Y,ox*X-1,1-oy*Y);gl.uniform2f(u.F,Fx,Fy);gl.uniform4f(u.K,poke.x,-poke.y,poke.a,3);gl.uniform1f(u.D,CAM);
+ gl.uniform4f(u.U,SHAPE.uv.cx,SHAPE.uv.cy,SHAPE.uv.sx,SHAPE.uv.sy);gl.uniform3f(u.Q,SHAPE.patch.c[0],SHAPE.patch.c[1],SHAPE.patch.half);gl.uniform3f(u.E,DENT.x,DENT.y,0);gl.uniform1f(u.Z,Math.max(0,Math.min(1,zoom)));
+ gl.uniform1i(u.A,0);gl.uniform1i(u.B,1);gl.uniform1i(u.C,2);gl.uniform1i(u.M,3);gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_SHORT,0);
+ $('cm').style.setProperty('--c',(10*S*z).toFixed(2)+'px');overlay(now);requestAnimationFrame(frame)}
+const ring=document.createElement('div');ring.style.cssText='position:absolute;left:0;top:0;border:3px dashed #fff;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .3s';document.body.append(ring);
+function put(el,x,y,ax,ay){const w=el.offsetWidth,h=el.offsetHeight;el.style.transform=`translate(${Math.max(4,Math.min(W-w-4,x-w*ax)).toFixed(1)}px,${(y-h*ay).toFixed(1)}px)`}
+const RIDGE={x:16.3,y:-3.5,d:6.4};
+function overlay(now){say.classList.toggle('lit',wantZoom);$('turn').style.visibility=wantZoom&&now<ready?'hidden':'';const calmNow=still()&&zoom<.1;let r=null;
+ if(wantZoom&&zoom>.8&&true){const k=S*Zf();r={x:W/2+(RIDGE.x-LOOK.x)*k,y:H*.54+(LOOK.y-RIDGE.y)*k,d:RIDGE.d*k,o:1}}
+ else if(aim&&calmNow)r={x:aim.x,y:aim.y,d:4*S,o:1};
+ else if(!met&&facingBack()&&calmNow&&!down&&now-lastTouch>3500){const p=fromClay(DENT.x,DENT.y);r={x:p.x,y:p.y,d:(15+Math.sin(now/260))*S,o:1}}
+ else if($('goal').classList.contains('on')&&calmNow){const g=$('goal')._p,p=fromClay(g.x,g.y);r={x:p.x,y:p.y,d:2*g.rx*S*(g.n=='tail'?.8:1),o:1}}
+ else if($('them').classList.contains('on')&&calmNow){const p=fromClay(DENT.x,DENT.y);r={x:p.x,y:p.y,d:14*S,o:1}}
+ if(r){ring.style.width=ring.style.height=r.d+'px';ring.style.transform=`translate(${r.x-r.d/2}px,${r.y-r.d/2}px)`}ring.style.opacity=r?r.o:0;
+ if($('them').classList.contains('on')){const p=fromClay(DENT.x,DENT.y);put($('them'),p.x,p.y+7.600*S,.5,0)}
+ if($('goal').classList.contains('on')){const g=$('goal')._p,p=fromClay(g.x,g.y);put($('goal'),p.x,p.y-g.rx*S*(g.n=='tail'?.8:1)-5,.5,1)}
+ if($('you').classList.contains('on')){const g=$('you')._p,p=fromClay(g.x,g.y);put($('you'),p.x,p.y+3.1*S,.5,0)}}
+const load=s=>new Promise((r,x)=>{const i=new Image();i.onload=()=>r(i);i.onerror=x;i.src=s});
+async function start(){const[a,b,c]=await Promise.all([IMG.front,IMG.back,IMG.dent].map(load));fit();build();clay.a={};for(const k of['p','n','side'])clay.a[k]=gl.getAttribLocation(clay.q,k);
+ const pot=i=>{const k=document.createElement('canvas');k.width=k.height=Math.min(2048,gl.getParameter(gl.MAX_TEXTURE_SIZE));k.getContext('2d').drawImage(i,0,0,k.width,k.height);return k};
+ tex.A=texture(0,pot(a));tex.B=texture(1,pot(b));tex.C=texture(2,pot(c));tex.M=texture(3,mk);drawMarks();requestAnimationFrame(frame)}
+addEventListener('resize',fit);cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',start);
+if(gl)start();else tell('This one needs WebGL.','Your browser has it turned off.');
+try{parent.postMessage({type:'disco-resize',height:640},'*')}catch(_){}
+</script>
+</body>
+</html>
